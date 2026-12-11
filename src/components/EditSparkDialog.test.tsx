@@ -238,6 +238,29 @@ describe("EditSparkDialog SSH port", () => {
     );
   });
 
+  it("keeps the password in the draft when the SSH port changes", async () => {
+    const mac: SparkConfig = {
+      ...macSpark,
+      ssh: { host: "192.0.2.20", user: "owner", auth: "pass", port: 22, hasPassword: true },
+    };
+    vi.mocked(fetchSparks).mockResolvedValue({ sparks: [mac] });
+    render(<EditSparkDialog open sparkId="mac-mini" onClose={() => {}} onSaved={() => {}} />);
+    await flush();
+
+    changeInput(document.getElementById("edit-spark-ssh-port") as HTMLInputElement, "2222");
+    changeInput(document.querySelector('input[type="password"]'), "fixture-port-password");
+    await clickButton("Test");
+
+    // The stored password belongs to host:22; it must not be saved again for
+    // host:2222, and the ephemeral test carries it with the new port.
+    expect(setSparkPassword).not.toHaveBeenCalled();
+    expect(testSparkConfig).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ssh: expect.objectContaining({ port: 2222, password: "fixture-port-password" }),
+      })
+    );
+  });
+
   it("still saves the password when the target did not change", async () => {
     const mac: SparkConfig = {
       ...macSpark,

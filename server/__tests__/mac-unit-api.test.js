@@ -192,6 +192,45 @@ test("a registered test refuses a legacy Mac with no SSH user", async (t) => {
   assert.equal(listed.ssh.hasPassword, undefined);
 });
 
+test("a PATCH that changes the SSH port drops the old password unless it brings a replacement", async (t) => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), "sparkdash-mac-port-"));
+  t.after(() => rm(tmp, { recursive: true, force: true }));
+  const { base } = await startServer(t, tmp);
+
+  const created = await fetch(`${base}/api/sparks`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      ...macRecord,
+      ssh: { ...macRecord.ssh, auth: "pass", password: "fixture-stored-password" },
+    }),
+  });
+  assert.equal(created.status, 200);
+  assert.equal((await created.json()).spark.ssh.hasPassword, true);
+
+  // New port, no new secret: the one from port 22 must not follow it.
+  const moved = await fetch(`${base}/api/sparks/mac-mini`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ssh: { port: 2222 } }),
+  });
+  assert.equal(moved.status, 200);
+  const movedBody = await moved.json();
+  assert.equal(movedBody.spark.ssh.port, 2222);
+  assert.equal(movedBody.spark.ssh.hasPassword, false);
+
+  // Same Save supplies the replacement: it belongs to the new port.
+  const replaced = await fetch(`${base}/api/sparks/mac-mini`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ssh: { port: 2200, password: "fixture-port-2200-password" } }),
+  });
+  assert.equal(replaced.status, 200);
+  const replacedBody = await replaced.json();
+  assert.equal(replacedBody.spark.ssh.port, 2200);
+  assert.equal(replacedBody.spark.ssh.hasPassword, true);
+});
+
 test("a stored local Mac record is repaired to remote on load", async (t) => {
   const tmp = await mkdtemp(path.join(os.tmpdir(), "sparkdash-mac-repair-"));
   t.after(() => rm(tmp, { recursive: true, force: true }));

@@ -150,13 +150,15 @@ export function EditSparkDialog({
   const needsPassword =
     !config?.isLocal && config?.ssh.auth === "pass" && !config.ssh.hasPassword && !password;
 
-  // The server drops the saved password when the SSH target changes.
+  // The server drops the saved password when the SSH target changes. The port is
+  // part of that target: a password saved for host:22 does not belong to host:2222.
   const sshTargetChanged =
     config != null &&
     savedConfig != null &&
     (config.isLocal !== savedConfig.isLocal ||
       (config.ssh.host || config.lanIp) !== (savedConfig.ssh?.host || savedConfig.lanIp) ||
-      config.ssh.user !== savedConfig.ssh?.user);
+      config.ssh.user !== savedConfig.ssh?.user ||
+      (config.ssh.port ?? 22) !== (savedConfig.ssh?.port ?? 22));
 
   /** Persist password immediately (host can be offline). */
   const persistPasswordIfEntered = async () => {

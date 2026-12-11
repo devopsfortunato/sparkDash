@@ -162,9 +162,11 @@ export class SparkRegistry {
     };
     const nextSparks = [...this._sparks];
     nextSparks[idx] = this._normalizeConfig(updated);
-    // Secrets belong to the host they were entered for. LLM keys also reach a
-    // remote unit's SSH host, through the bench tunnel.
-    const sshTarget = (s) => [s.isLocal, s.ssh.user, s.ssh.host || s.lanIp].join(" ");
+    // Secrets belong to the host they were entered for. Port is part of the
+    // target: sshd on 2222 is a different endpoint from the same host on 22, and
+    // a password saved for one must not be reused for the other.
+    const sshTarget = (s) =>
+      [s.isLocal, s.ssh.user, s.ssh.host || s.lanIp, normalizeSshPort(s.ssh.port) ?? 22].join(" ");
     const llmTarget = (s) => [llmProbeHost(s), !s.isLocal && (s.ssh.host || s.lanIp)].join(" ");
     const prevPasswords = this._passwords;
     const prevLlmApiKeys = this._llmApiKeys;
