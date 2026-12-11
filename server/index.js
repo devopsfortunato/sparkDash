@@ -717,6 +717,12 @@ app.patch("/api/sparks/:id", (req, res) => {
         ...body,
         ssh: { ...existing.ssh, ...(body.ssh || {}) },
       };
+      // Compatibility: kind-specific rules (the Pi remote-only check) only ran
+      // when the patch named the kind before. Renormalizing an existing Pi with
+      // `isLocal: true` is a no-op that answers 200, as on origin/main; keep it
+      // that way by dropping the stored kind unless the body sets one. The Mac
+      // rule keys off platform, which stays merged.
+      if (body.kind == null) delete merged.kind;
       const validationError = validateSparkTarget(merged);
       if (validationError) {
         return res.status(400).json({ error: validationError });

@@ -129,6 +129,24 @@ export function EditSparkDialog({
     setConfig((prev) => (prev ? { ...prev, ssh: { ...prev.ssh, ...patch } } : prev));
   };
 
+  /**
+   * Editing the LAN IP also moves the SSH host when it mirrored the old one.
+   * A stored unit usually has `ssh.host === lanIp`; leaving the host behind made
+   * Test and Save reach the stale address. A deliberate override (host differs
+   * from the LAN IP) is preserved.
+   */
+  const updateLanIp = (nextLanIp: string) => {
+    setConfig((prev) => {
+      if (!prev) return prev;
+      const mirrors = (prev.ssh.host || "") === (prev.lanIp || "");
+      return {
+        ...prev,
+        lanIp: nextLanIp,
+        ...(mirrors ? { ssh: { ...prev.ssh, host: nextLanIp } } : {}),
+      };
+    });
+  };
+
   const needsPassword =
     !config?.isLocal && config?.ssh.auth === "pass" && !config.ssh.hasPassword && !password;
 
@@ -170,13 +188,19 @@ export function EditSparkDialog({
     setTestResult(null);
     setError(null);
     try {
-      // Always store password before testing so a failed SSH still keeps the secret
-      if (password) {
+      // A password belongs to the target it was entered for. When the SSH host
+      // or user changed, keep it in the draft: saving it now would store it
+      // against the old target and refresh that unit's live monitor. The
+      // ephemeral test below sends it with the draft, and Save applies the new
+      // target and credential together.
+      if (password && !sshTargetChanged) {
         await setSparkPassword(config.id, password);
         setConfig((prev) =>
           prev ? { ...prev, ssh: { ...prev.ssh, hasPassword: true } } : prev
         );
         setSavedPasswordNote("Password saved.");
+      } else if (password) {
+        setSavedPasswordNote("Password kept for the new target; Save applies it with the change.");
       }
 
       // Decide which route to hit. The registered route (`POST /api/sparks/:id/test`)
@@ -363,9 +387,10 @@ export function EditSparkDialog({
                     : "(required)"}
                 </label>
                 <input
+                  id="edit-spark-lan-ip"
                   type="text"
                   value={config.lanIp}
-                  onChange={(e) => update({ lanIp: e.target.value })}
+                  onChange={(e) => updateLanIp(e.target.value)}
                 />
                 {config.isLocal && !config.lanIp && (
                   <p className="field-hint">
@@ -376,6 +401,25 @@ export function EditSparkDialog({
                   </p>
                 )}
               </div>
+
+              {!config.isLocal && (
+                <div>
+                  <label className="field-label" htmlFor="edit-spark-ssh-host">
+                    SSH host (optional)
+                  </label>
+                  <input
+                    id="edit-spark-ssh-host"
+                    type="text"
+                    value={config.ssh.host}
+                    onChange={(e) => updateSsh({ host: e.target.value })}
+                    placeholder={config.lanIp || "Defaults to the LAN IP"}
+                  />
+                  <p className="field-hint">
+                    Leave it matching the LAN IP unless SSH reaches the unit at a different address.
+                    Editing the LAN IP moves this with it while the two match.
+                  </p>
+                </div>
+              )}
 
               {config.kind === "spark" && (
                 <div>

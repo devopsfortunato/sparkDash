@@ -156,4 +156,102 @@ describe("EditSparkDialog SSH port", () => {
     expect(testSparkConfig).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain("SSH user is required for a Mac unit");
   });
+
+  const changeInput = (input: HTMLInputElement | null | undefined, value: string) => {
+    expect(input).toBeTruthy();
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, value);
+    act(() => input?.dispatchEvent(new Event("input", { bubbles: true })));
+  };
+
+  const clickButton = async (label: string) => {
+    const button = Array.from(document.querySelectorAll("button")).find((el) => el.textContent === label);
+    expect(button, label).toBeTruthy();
+    await act(async () => {
+      button?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+  };
+
+  const savedPatch = () => vi.mocked(updateSpark).mock.lastCall?.[1];
+
+  it("moves the SSH host with the LAN IP while the two match", async () => {
+    const mac: SparkConfig = {
+      ...macSpark,
+      lanIp: "192.0.2.20",
+      ssh: { host: "192.0.2.20", user: "owner", auth: "key", port: 22 },
+    };
+    vi.mocked(fetchSparks).mockResolvedValue({ sparks: [mac] });
+    render(<EditSparkDialog open sparkId="mac-mini" onClose={() => {}} onSaved={() => {}} />);
+    await flush();
+
+    changeInput(document.getElementById("edit-spark-lan-ip") as HTMLInputElement, "192.0.2.21");
+    await clickButton("Save");
+
+    const patch = savedPatch();
+    expect(patch?.lanIp).toBe("192.0.2.21");
+    expect(patch?.ssh?.host).toBe("192.0.2.21");
+  });
+
+  it("keeps a deliberate SSH host override when the LAN IP changes, and exposes the field", async () => {
+    const mac: SparkConfig = {
+      ...macSpark,
+      lanIp: "192.0.2.20",
+      ssh: { host: "10.9.9.9", user: "owner", auth: "key", port: 22 },
+    };
+    vi.mocked(fetchSparks).mockResolvedValue({ sparks: [mac] });
+    render(<EditSparkDialog open sparkId="mac-mini" onClose={() => {}} onSaved={() => {}} />);
+    await flush();
+
+    const host = document.getElementById("edit-spark-ssh-host") as HTMLInputElement;
+    expect(host.value).toBe("10.9.9.9");
+
+    changeInput(document.getElementById("edit-spark-lan-ip") as HTMLInputElement, "192.0.2.21");
+    await clickButton("Save");
+
+    const patch = savedPatch();
+    expect(patch?.lanIp).toBe("192.0.2.21");
+    expect(patch?.ssh?.host).toBe("10.9.9.9");
+  });
+
+  it("keeps a changed target's password in the draft instead of storing it against the old target", async () => {
+    const mac: SparkConfig = {
+      ...macSpark,
+      ssh: { host: "192.0.2.20", user: "old-owner", auth: "pass", port: 22, hasPassword: true },
+    };
+    vi.mocked(fetchSparks).mockResolvedValue({ sparks: [mac] });
+    render(<EditSparkDialog open sparkId="mac-mini" onClose={() => {}} onSaved={() => {}} />);
+    await flush();
+
+    changeInput(
+      Array.from(document.querySelectorAll("input")).find((el) => (el as HTMLInputElement).value === "old-owner"),
+      "new-owner"
+    );
+    changeInput(document.querySelector('input[type="password"]'), "fixture-password");
+    await clickButton("Test");
+
+    expect(setSparkPassword).not.toHaveBeenCalled();
+    expect(testSpark).not.toHaveBeenCalled();
+    expect(testSparkConfig).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ssh: expect.objectContaining({ user: "new-owner", password: "fixture-password" }),
+      })
+    );
+  });
+
+  it("still saves the password when the target did not change", async () => {
+    const mac: SparkConfig = {
+      ...macSpark,
+      ssh: { host: "192.0.2.20", user: "owner", auth: "pass", port: 22, hasPassword: true },
+    };
+    vi.mocked(fetchSparks).mockResolvedValue({ sparks: [mac] });
+    render(<EditSparkDialog open sparkId="mac-mini" onClose={() => {}} onSaved={() => {}} />);
+    await flush();
+
+    changeInput(document.querySelector('input[type="password"]'), "fixture-password");
+    await clickButton("Test");
+
+    expect(setSparkPassword).toHaveBeenCalledWith("mac-mini", "fixture-password");
+    expect(testSpark).toHaveBeenCalledWith("mac-mini");
+    expect(testSparkConfig).not.toHaveBeenCalled();
+  });
 });

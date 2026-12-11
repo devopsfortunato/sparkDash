@@ -90,4 +90,14 @@ test("Pi units refuse power, LLM-port and tool-eval actions; GPU clock is unsupp
   });
   assert.equal(localPi.status, 400);
   assert.match((await localPi.json()).error, /remote-only/i);
+
+  // A patch that only renormalizes an existing Pi is not a kind switch: it keeps
+  // answering 200 and stores isLocal=false, as it did before the Mac rules.
+  const patchLocal = await fetch(`${base}/api/sparks/luffy-1`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ isLocal: true }),
+  });
+  assert.equal(patchLocal.status, 200);
+  assert.equal((await patchLocal.json()).spark.isLocal, false);
 });
