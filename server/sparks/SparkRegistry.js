@@ -289,11 +289,39 @@ export class SparkRegistry {
         }
         this._sparks.push(this._normalizeConfig(s));
       }
-      if (migratedSecrets || loaded.some((s) => s?.ssh?.password) || repairedMacs > 0) {
-        if (migratedSecrets || loaded.some((s) => s?.ssh?.password)) this._persistSecrets();
-        this._save(); // rewrite sparks.json without passwords / local Mac records
+      // Migrations and repairs are persisted best-effort. A read-only or full
+      // config volume must not discard the fleet that was just loaded: the
+      // in-memory records (already normalized) stay, and the next start retries.
+      const hasPlaintextPassword = loaded.some((s) => s?.ssh?.password);
+      if (migratedSecrets || hasPlaintextPassword || repairedMacs > 0) {
+        let secretsSaved = true;
+        if (migratedSecrets || hasPlaintextPassword) {
+          try {
+            this._persistSecrets();
+          } catch (err) {
+            // Do not rewrite sparks.json when the password could not be stored,
+            // or the only copy of that credential would be dropped.
+            secretsSaved = false;
+            console.error(
+              "[SparkRegistry] secrets migration failed; sparks.json left untouched and the fleet kept:",
+              err.message
+            );
+          }
+        }
+        if (secretsSaved) {
+          try {
+            this._save(); // rewrite sparks.json without passwords / local Mac records
+          } catch (err) {
+            console.error(
+              "[SparkRegistry] migration/repair rewrite failed; in-memory fleet kept:",
+              err.message
+            );
+          }
+        }
       }
     } catch (err) {
+      // Only reading/parsing sparks.json reaches here; persistence errors are
+      // handled above so they never clear a successfully loaded fleet.
       if (err.code === "ENOENT") {
         this._sparks = [];
         this._save();

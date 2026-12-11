@@ -73,8 +73,9 @@ describe("AddSparkDialog keyboard contract", () => {
     expect(port.value).toBe("22");
     const next1 = Array.from(document.querySelectorAll("button")).find((b) => /^Next: Role/.test(b.textContent ?? ""));
     expect(next1?.disabled).toBe(true);
+    // A non-Mac unit keeps the dialog's existing default login.
+    expect((document.getElementById("add-spark-ssh-user") as HTMLInputElement).value).toBe("zurih");
     setValue(lanIp, "192.168.1.50");
-    setValue(document.getElementById("add-spark-ssh-user") as HTMLInputElement, "operator");
     setValue(port, "2222");
     await click(/^Next: Role/);
 
@@ -96,7 +97,7 @@ describe("AddSparkDialog keyboard contract", () => {
         lanIp: "192.168.1.50",
         role: "head",
         hermesMonitoring: true,
-        ssh: expect.objectContaining({ user: "operator", port: 2222 }),
+        ssh: expect.objectContaining({ user: "zurih", port: 2222 }),
       })
     );
   });
@@ -125,7 +126,6 @@ describe("AddSparkDialog keyboard contract", () => {
 
     setKind("host");
     setValue(document.getElementById("add-spark-lan-ip") as HTMLInputElement, "192.168.1.60");
-    setValue(document.getElementById("add-spark-ssh-user") as HTMLInputElement, "operator");
     await click(/^Next: Role/);
     setValue(document.getElementById("add-spark-name") as HTMLInputElement, "Workstation");
     await click(/^Next: Services/);
@@ -156,7 +156,6 @@ describe("AddSparkDialog keyboard contract", () => {
       });
     };
     setValue(document.getElementById("add-spark-lan-ip") as HTMLInputElement, "192.168.1.50");
-    setValue(document.getElementById("add-spark-ssh-user") as HTMLInputElement, "operator");
     await click(/^Next: Role/);
     await click(/^Head/);
     setValue(document.getElementById("add-spark-name") as HTMLInputElement, "Lab Spark");

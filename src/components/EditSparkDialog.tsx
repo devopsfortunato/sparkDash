@@ -224,10 +224,11 @@ export function EditSparkDialog({
 
   const handleSave = async () => {
     if (!config) return;
-    // The login account is per-machine configuration: never save a blank user
-    // (the API would either reject a Mac or fall back to root on a Linux host).
-    if (!config.isLocal && !config.ssh.user.trim()) {
-      setError("SSH user is required for a remote unit");
+    // The login account is machine configuration. A Mac must never save a
+    // blank one (the API refuses it and there is no root fallback); other unit
+    // types keep their previous behaviour.
+    if (!config.isLocal && config.platform === "darwin" && !config.ssh.user.trim()) {
+      setError("SSH user is required for a Mac unit");
       return;
     }
     if (!config.isLocal && config.ssh.auth === "pass" && (!config.ssh.hasPassword || sshTargetChanged) && !password) {
@@ -619,7 +620,9 @@ export function EditSparkDialog({
               {!config.isLocal && (
                 <>
                   <div>
-                    <label className="field-label">SSH User (required)</label>
+                    <label className="field-label">
+                      {config.platform === "darwin" ? "SSH User (required)" : "SSH User"}
+                    </label>
                     <input
                       type="text"
                       value={config.ssh.user}

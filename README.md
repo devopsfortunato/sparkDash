@@ -646,10 +646,11 @@ macOS does not have), so it needs:
 1. **Remote Login** enabled on the Mac (System Settings → General → Sharing →
    Remote Login), and an SSH user account sparkDash may log in as.
 2. The **LAN IP or hostname** of the Mac and that **SSH user** — the macOS
-   account enabled for Remote Login. sparkDash never fills the user in or
-   falls back to root, and Add/Test/Save stay blocked until it is entered. Key
-   auth is recommended; mount the private key read-only into the container (see
-   Quick start) or give the unit its own key in **SSH key file**.
+   account enabled for Remote Login. Choosing Mac clears the dialog's prefilled
+   login, sparkDash never falls back to root for a Mac, and Add/Test/Save stay
+   blocked until it is entered. Key auth is recommended; mount the private key
+   read-only into the container (see Quick start) or give the unit its own key
+   in **SSH key file**.
 3. **macmon** on the Mac, e.g. `brew install vladkens/tap/macmon`. It is looked
    up at `/opt/homebrew/bin`, `/usr/local/bin`, `~/.cargo/bin` and the SSH PATH;
    set `MACMON_PATH` when it lives elsewhere. Without macmon the unit still comes

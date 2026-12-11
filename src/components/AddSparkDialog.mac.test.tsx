@@ -47,6 +47,8 @@ describe("AddSparkDialog for a Mac", () => {
     render(<AddSparkDialog open onClose={() => {}} onAdded={() => {}} />);
 
     const kind = document.getElementById("add-spark-kind") as HTMLSelectElement;
+    // The dialog's default login exists for non-Mac units; choosing Mac drops it.
+    expect((document.getElementById("add-spark-ssh-user") as HTMLInputElement).value).toBe("zurih");
     await act(async () => {
       kind.value = "mac";
       kind.dispatchEvent(new Event("change", { bubbles: true }));

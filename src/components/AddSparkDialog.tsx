@@ -49,9 +49,7 @@ const defaultConfig: Omit<SparkConfig, "id"> = {
   cx7Ip: "",
   isLocal: false,
   llmPorts: [8888],
-  // No inherited login: the SSH user is the account on the target machine and
-  // must be typed in (a hard-coded name is wrong for every other host).
-  ssh: { host: "", user: "", auth: "key", port: 22 },
+  ssh: { host: "", user: "zurih", auth: "key", port: 22 },
 };
 
 function sshPortValue(value: unknown): number {
@@ -149,8 +147,8 @@ export function AddSparkDialog({ open, onClose, onAdded, defaultLlmPort = 8888 }
 
   const buildPayload = (): SparkConfig => {
     const connectError = validateConnect(config);
-    if (!config.isLocal && !config.ssh.user.trim()) {
-      throw new Error("SSH user is required for a remote host");
+    if (isMac && !config.isLocal && !config.ssh.user.trim()) {
+      throw new Error("SSH user is required for a Mac unit");
     }
     if (connectError && connectError.startsWith("Password")) throw new Error(connectError);
     return {
@@ -241,7 +239,13 @@ export function AddSparkDialog({ open, onClose, onAdded, defaultLlmPort = 8888 }
                 <select
                   id="add-spark-kind"
                   value={unitTypeOf(config)}
-                  onChange={(e) => update(unitTypePatch(e.target.value as UnitType, config))}
+                  onChange={(e) => {
+                    const type = e.target.value as UnitType;
+                    update(unitTypePatch(type, config));
+                    // A Mac never inherits the dialog's default login: the account
+                    // belongs to that Mac, so the owner must type it.
+                    if (type === "mac") updateSsh({ user: "" });
+                  }}
                 >
                   {UNIT_TYPE_OPTIONS.map((o) => (
                     <option key={o.value} value={o.value}>{o.label}</option>
@@ -316,7 +320,9 @@ export function AddSparkDialog({ open, onClose, onAdded, defaultLlmPort = 8888 }
                 <>
                   <div className="field-row">
                     <div className="field">
-                      <label htmlFor="add-spark-ssh-user">SSH User (required)</label>
+                      <label htmlFor="add-spark-ssh-user">
+                        {isMac ? "SSH User (required)" : "SSH User"}
+                      </label>
                       <input
                         id="add-spark-ssh-user"
                         type="text"
@@ -399,7 +405,7 @@ export function AddSparkDialog({ open, onClose, onAdded, defaultLlmPort = 8888 }
                   type="button"
                   className="btn btn--sm"
                   onClick={handleTest}
-                  disabled={testing || (!config.isLocal && (!config.lanIp || !config.ssh.user.trim()))}
+                  disabled={testing || (!config.isLocal && (!config.lanIp || (isMac && !config.ssh.user.trim())))}
                 >
                   {testing ? "Testing..." : "Test"}
                 </button>

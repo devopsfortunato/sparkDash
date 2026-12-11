@@ -25,6 +25,17 @@ const spark: SparkConfig = {
   ssh: { host: "192.168.1.50", user: "zurih", auth: "key", port: 2200 },
 };
 
+/** A Mac as stored by an older build: a local record whose user fell back to root. */
+const macSpark: SparkConfig = {
+  id: "mac-mini",
+  name: "Mac mini",
+  kind: "host",
+  platform: "darwin",
+  lanIp: "192.0.2.20",
+  isLocal: false,
+  ssh: { host: "192.0.2.20", user: "root", auth: "key", port: 22 },
+};
+
 class MemoryWebSocket {
   static instances: MemoryWebSocket[] = [];
   onopen: ((event: Event) => void) | null = null;
@@ -81,12 +92,13 @@ describe("EditSparkDialog SSH port", () => {
     );
   });
 
-  it("refuses to save a blank SSH user", async () => {
-    render(<EditSparkDialog open sparkId="lab" onClose={() => {}} onSaved={() => {}} />);
+  it("refuses to save a blank SSH user for a Mac", async () => {
+    vi.mocked(fetchSparks).mockResolvedValue({ sparks: [macSpark] });
+    render(<EditSparkDialog open sparkId="mac-mini" onClose={() => {}} onSaved={() => {}} />);
     await flush();
 
     const user = Array.from(document.querySelectorAll("input")).find(
-      (el) => (el as HTMLInputElement).value === "zurih"
+      (el) => (el as HTMLInputElement).value === "root"
     ) as HTMLInputElement | undefined;
     expect(user).toBeDefined();
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
@@ -99,20 +111,11 @@ describe("EditSparkDialog SSH port", () => {
     });
 
     expect(updateSpark).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain("SSH user is required");
+    expect(document.body.textContent).toContain("SSH user is required for a Mac unit");
   });
 
   it("shows the SSH user for a remote Mac and flags an inherited root login", async () => {
-    const mac: SparkConfig = {
-      id: "mac-mini",
-      name: "Mac mini",
-      kind: "host",
-      platform: "darwin",
-      lanIp: "192.0.2.20",
-      isLocal: false,
-      ssh: { host: "192.0.2.20", user: "root", auth: "key", port: 22 },
-    };
-    vi.mocked(fetchSparks).mockResolvedValue({ sparks: [mac] });
+    vi.mocked(fetchSparks).mockResolvedValue({ sparks: [macSpark] });
     render(<EditSparkDialog open sparkId="mac-mini" onClose={() => {}} onSaved={() => {}} />);
     await flush();
 
