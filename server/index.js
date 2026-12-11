@@ -693,35 +693,36 @@ app.post("/api/sparks", (req, res) => {
 app.patch("/api/sparks/:id", (req, res) => {
   try {
     const body = req.body || {};
-    // A kind switch to Pi must obey the remote-only/Linux rules even when the
-    // patch carries no host fields (the block below only validates those).
-    if (body.kind === "pi") {
-      const existing = registry.getSpark(req.params.id);
-      if (!existing) return res.status(404).json({ error: "Spark not found" });
-      const error = validateSparkTarget({
-        ...existing,
-        ...body,
-        ssh: { ...existing.ssh, ...(body.ssh || {}) },
-      });
-      if (error) return res.status(400).json({ error });
-    }
-    // Only validate host fields if they are being updated
-    if (
-      body.lanIp != null ||
-      body.llmHost != null ||
-      body.isLocal != null ||
-      body.ssh?.host != null ||
-      body.ssh?.user != null ||
-      body.ssh?.port != null
-    ) {
+    // A kind/platform switch (Pi, Mac) must obey its remote-only rules even when
+    // the patch carries no host fields; host fields are validated whenever they
+    // are present. Presence is checked with hasOwnProperty, not `!= null`: an
+    // explicit `{"ssh":{"user":null}}` clears the stored login in the registry,
+    // so it must go through validation too. Mac platform lives in the body, so
+    // it has to be part of the merged target or a Mac patch would be checked as
+    // a Linux host.
+    const sshBody = body.ssh && typeof body.ssh === "object" ? body.ssh : {};
+    const hasField = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+    const targetFieldsChanged =
+      hasField(body, "lanIp") ||
+      hasField(body, "llmHost") ||
+      hasField(body, "isLocal") ||
+      hasField(sshBody, "host") ||
+      hasField(sshBody, "user") ||
+      hasField(sshBody, "port");
+    if (body.kind === "pi" || body.platform === "darwin" || targetFieldsChanged) {
       const existing = registry.getSpark(req.params.id);
       if (!existing) return res.status(404).json({ error: "Spark not found" });
       const merged = {
-        isLocal: body.isLocal ?? existing.isLocal,
-        lanIp: body.lanIp ?? existing.lanIp,
-        llmHost: body.llmHost ?? existing.llmHost,
+        ...existing,
+        ...body,
         ssh: { ...existing.ssh, ...(body.ssh || {}) },
       };
+      // Compatibility: kind-specific rules (the Pi remote-only check) only ran
+      // when the patch named the kind before. Renormalizing an existing Pi with
+      // `isLocal: true` is a no-op that answers 200, as on origin/main; keep it
+      // that way by dropping the stored kind unless the body sets one. The Mac
+      // rule keys off platform, which stays merged.
+      if (body.kind == null) delete merged.kind;
       const validationError = validateSparkTarget(merged);
       if (validationError) {
         return res.status(400).json({ error: validationError });
@@ -851,6 +852,15 @@ app.post("/api/sparks/:id/test", async (req, res) => {
     return rejectLimited(res, "Too many test requests; try again shortly");
   }
   try {
+    const existing = registry.getSpark(req.params.id);
+    if (!existing) return res.status(404).json({ error: "Spark not found" });
+    // A legacy Mac can have a host but no login user. Refuse before persisting a
+    // password or running any enabled probe against an unusable target.
+    if (existing.platform === "darwin") {
+      const targetError = validateSparkTarget(existing);
+      if (targetError) return res.status(400).json({ error: targetError });
+    }
+
     const body = req.body || {};
     const incomingPassword = body.ssh?.password ?? body.password;
     // Persist password first — does not require host reachability
@@ -858,6 +868,7 @@ app.post("/api/sparks/:id/test", async (req, res) => {
       registry.setPassword(req.params.id, incomingPassword);
     }
 
+    // Re-read so the probe sees the password just stored (getSpark merges it).
     const spark = registry.getSpark(req.params.id);
     if (!spark) return res.status(404).json({ error: "Spark not found" });
 

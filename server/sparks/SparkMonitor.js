@@ -232,7 +232,9 @@ export class SparkMonitor {
 
     // Hardware summary: kind "spark" uses the static DGX Spark specs; kind
     // "host" (dedicated GPU Linux box) detects real hardware once in the
-    // background so the header doesn't mislabel the machine as a Spark.
+    // background so the header doesn't mislabel the machine as a Spark. A Mac
+    // is labelled from its platform and skips that probe: detectHardware reads
+    // /proc and nvidia-smi, which macOS does not have.
     this._hardwareSummary = this._staticHardwareSummary(spark);
     this._stopped = false;
     if (spark?.kind === "pi") {
@@ -243,7 +245,7 @@ export class SparkMonitor {
           this._hardwareSummary = { ...this._hardwareSummary, ...detected };
         })
         .catch(() => {});
-    } else if (spark?.kind === "host") {
+    } else if (spark?.kind === "host" && spark.platform !== "darwin") {
       void (spark.platform === "windows" ? this.collector.detectWindowsHardware() : this.collector.detectHardware())
         .then((detected) => {
           if (this._stopped || !detected) return;
@@ -1390,6 +1392,19 @@ export class SparkMonitor {
         cpuCores: null,
         totalMemoryGB: null,
         gpuChip: "VideoCore",
+        cudaDriver: null,
+        storageModel: null,
+      };
+    }
+    // macOS has no /proc or nvidia-smi, so it keeps this label instead of a
+    // detected Linux hardware summary (see the constructor).
+    if (spark?.platform === "darwin") {
+      return {
+        device: "macOS host",
+        cpuModel: null,
+        cpuCores: null,
+        totalMemoryGB: null,
+        gpuChip: null,
         cudaDriver: null,
         storageModel: null,
       };

@@ -129,16 +129,36 @@ export function EditSparkDialog({
     setConfig((prev) => (prev ? { ...prev, ssh: { ...prev.ssh, ...patch } } : prev));
   };
 
+  /**
+   * Editing the LAN IP also moves the SSH host when it mirrored the old one.
+   * A stored unit usually has `ssh.host === lanIp`; leaving the host behind made
+   * Test and Save reach the stale address. A deliberate override (host differs
+   * from the LAN IP) is preserved.
+   */
+  const updateLanIp = (nextLanIp: string) => {
+    setConfig((prev) => {
+      if (!prev) return prev;
+      const mirrors = (prev.ssh.host || "") === (prev.lanIp || "");
+      return {
+        ...prev,
+        lanIp: nextLanIp,
+        ...(mirrors ? { ssh: { ...prev.ssh, host: nextLanIp } } : {}),
+      };
+    });
+  };
+
   const needsPassword =
     !config?.isLocal && config?.ssh.auth === "pass" && !config.ssh.hasPassword && !password;
 
-  // The server drops the saved password when the SSH target changes.
+  // The server drops the saved password when the SSH target changes. The port is
+  // part of that target: a password saved for host:22 does not belong to host:2222.
   const sshTargetChanged =
     config != null &&
     savedConfig != null &&
     (config.isLocal !== savedConfig.isLocal ||
       (config.ssh.host || config.lanIp) !== (savedConfig.ssh?.host || savedConfig.lanIp) ||
-      config.ssh.user !== savedConfig.ssh?.user);
+      config.ssh.user !== savedConfig.ssh?.user ||
+      (config.ssh.port ?? 22) !== (savedConfig.ssh?.port ?? 22));
 
   /** Persist password immediately (host can be offline). */
   const persistPasswordIfEntered = async () => {
@@ -156,6 +176,12 @@ export function EditSparkDialog({
 
   const handleTest = async () => {
     if (!config) return;
+    // A Mac with no stored login cannot be tested: never persist the password
+    // or run a probe before the target has a user (legacy records).
+    if (!config.isLocal && config.platform === "darwin" && !config.ssh.user.trim()) {
+      setError("SSH user is required for a Mac unit");
+      return;
+    }
     if (!config.isLocal && config.ssh.auth === "pass" && !config.ssh.hasPassword && !password) {
       setError("Enter the SSH password first — it will be saved even if the host is down.");
       return;
@@ -164,13 +190,19 @@ export function EditSparkDialog({
     setTestResult(null);
     setError(null);
     try {
-      // Always store password before testing so a failed SSH still keeps the secret
-      if (password) {
+      // A password belongs to the target it was entered for. When the SSH host
+      // or user changed, keep it in the draft: saving it now would store it
+      // against the old target and refresh that unit's live monitor. The
+      // ephemeral test below sends it with the draft, and Save applies the new
+      // target and credential together.
+      if (password && !sshTargetChanged) {
         await setSparkPassword(config.id, password);
         setConfig((prev) =>
           prev ? { ...prev, ssh: { ...prev.ssh, hasPassword: true } } : prev
         );
         setSavedPasswordNote("Password saved.");
+      } else if (password) {
+        setSavedPasswordNote("Password kept for the new target; Save applies it with the change.");
       }
 
       // Decide which route to hit. The registered route (`POST /api/sparks/:id/test`)
@@ -224,6 +256,13 @@ export function EditSparkDialog({
 
   const handleSave = async () => {
     if (!config) return;
+    // The login account is machine configuration. A Mac must never save a
+    // blank one (the API refuses it and there is no root fallback); other unit
+    // types keep their previous behaviour.
+    if (!config.isLocal && config.platform === "darwin" && !config.ssh.user.trim()) {
+      setError("SSH user is required for a Mac unit");
+      return;
+    }
     if (!config.isLocal && config.ssh.auth === "pass" && (!config.ssh.hasPassword || sshTargetChanged) && !password) {
       setError("Password required for password-auth Sparks (saved encrypted, host can be offline).");
       return;
@@ -281,7 +320,7 @@ export function EditSparkDialog({
 
   const handleDelete = async () => {
     if (!config) return;
-    if (!confirm(`Remove ${deviceKindNoun(config.kind)} "${config.name}"? This cannot be undone.`)) return;
+    if (!confirm(`Remove ${deviceKindNoun(config.kind, config.platform)} "${config.name}"? This cannot be undone.`)) return;
     setSaving(true);
     setError(null);
     try {
@@ -308,7 +347,7 @@ export function EditSparkDialog({
       >
         <div className="modal-sheet__header">
           <h2 className="modal-sheet__title" id="edit-spark-title">
-            {editDeviceTitle(config?.kind)}
+            {editDeviceTitle(config?.kind, config?.platform)}
           </h2>
           <button type="button" className="modal-sheet__close" onClick={onClose} aria-label="Close">
             <XIcon className="h-4 w-4" />
@@ -350,9 +389,10 @@ export function EditSparkDialog({
                     : "(required)"}
                 </label>
                 <input
+                  id="edit-spark-lan-ip"
                   type="text"
                   value={config.lanIp}
-                  onChange={(e) => update({ lanIp: e.target.value })}
+                  onChange={(e) => updateLanIp(e.target.value)}
                 />
                 {config.isLocal && !config.lanIp && (
                   <p className="field-hint">
@@ -363,6 +403,25 @@ export function EditSparkDialog({
                   </p>
                 )}
               </div>
+
+              {!config.isLocal && (
+                <div>
+                  <label className="field-label" htmlFor="edit-spark-ssh-host">
+                    SSH host (optional)
+                  </label>
+                  <input
+                    id="edit-spark-ssh-host"
+                    type="text"
+                    value={config.ssh.host}
+                    onChange={(e) => updateSsh({ host: e.target.value })}
+                    placeholder={config.lanIp || "Defaults to the LAN IP"}
+                  />
+                  <p className="field-hint">
+                    Leave it matching the LAN IP unless SSH reaches the unit at a different address.
+                    Editing the LAN IP moves this with it while the two match.
+                  </p>
+                </div>
+              )}
 
               {config.kind === "spark" && (
                 <div>
@@ -385,20 +444,24 @@ export function EditSparkDialog({
                   value={config.macAddress || ""}
                   onChange={(e) => update({ macAddress: e.target.value || null })}
                   placeholder={
-                    config.detectedMacAddress
-                      ? `Auto: ${config.detectedMacAddress}`
-                      : "Auto from enP7s7 when online"
+                    config.platform === "darwin"
+                      ? "AA:BB:CC:DD:EE:FF"
+                      : config.detectedMacAddress
+                        ? `Auto: ${config.detectedMacAddress}`
+                        : "Auto from enP7s7 when online"
                   }
                 />
                 <p className="field-hint">
-                  {config.detectedMacAddress
-                    ? `Using enP7s7 automatically (${config.detectedMacAddress}). Leave blank to keep auto, or enter a different MAC.`
-                    : "Leave blank to use enP7s7 once the host has been online and detected."}
+                  {config.platform === "darwin"
+                    ? "A Mac has no enP7s7 NIC, so automatic detection does not run; enter the MAC by hand to enable directed Wake-on-LAN."
+                    : config.detectedMacAddress
+                      ? `Using enP7s7 automatically (${config.detectedMacAddress}). Leave blank to keep auto, or enter a different MAC.`
+                      : "Leave blank to use enP7s7 once the host has been online and detected."}
                 </p>
               </div>
               )}
 
-              {config.platform !== "windows" && config.kind !== "pi" && (
+              {config.platform !== "windows" && config.platform !== "darwin" && config.kind !== "pi" && (
                 <label className="check-row">
                   <input
                     type="checkbox"
@@ -609,12 +672,20 @@ export function EditSparkDialog({
               {!config.isLocal && (
                 <>
                   <div>
-                    <label className="field-label">SSH User</label>
+                    <label className="field-label">
+                      {config.platform === "darwin" ? "SSH User (required)" : "SSH User"}
+                    </label>
                     <input
                       type="text"
                       value={config.ssh.user}
                       onChange={(e) => updateSsh({ user: e.target.value })}
                     />
+                    {config.platform === "darwin" && config.ssh.user === "root" && (
+                      <p className="field-hint">
+                        macOS disables root login by default. Enter the Mac account enabled for Remote
+                        Login instead of root.
+                      </p>
+                    )}
                   </div>
 
                   <div>

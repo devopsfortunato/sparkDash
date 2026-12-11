@@ -18,6 +18,15 @@ describe("add spark steps", () => {
     expect(validateConnect({ ...base, isLocal: true })).toBeNull();
   });
 
+  it("requires an explicit SSH user for a Mac unit only", () => {
+    const mac = { ...base, platform: "darwin" as const, lanIp: "10.0.0.2" };
+    expect(validateConnect({ ...mac, ssh: { ...mac.ssh, user: "" } })).toMatch(/SSH user/);
+    expect(validateConnect({ ...mac, ssh: { ...mac.ssh, user: "   " } })).toMatch(/SSH user/);
+    expect(validateConnect({ ...mac, ssh: { ...mac.ssh, user: "mac" } })).toBeNull();
+    // Other remote types keep the previous behaviour: a blank user is allowed.
+    expect(validateConnect({ ...base, lanIp: "10.0.0.2", ssh: { ...base.ssh, user: "" } })).toBeNull();
+  });
+
   it("requires a password for password auth", () => {
     const cfg = { ...base, lanIp: "10.0.0.2", ssh: { ...base.ssh, auth: "pass" as const } };
     expect(validateConnect(cfg)).toMatch(/Password/);
@@ -39,6 +48,7 @@ describe("add spark steps", () => {
     expect(canAdvance(1, { ...ok, name: "" })).toBe(false);
     expect(canAdvance(2, ok)).toBe(true);
     expect(canAdvance(2, { ...ok, lanIp: "" })).toBe(false);
+    expect(canAdvance(0, { ...ok, platform: "darwin", ssh: { ...ok.ssh, user: "" } })).toBe(false);
   });
 
   it("keeps worker role consistent", () => {

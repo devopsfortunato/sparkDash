@@ -143,9 +143,13 @@ export function AddSparkDialog({ open, onClose, onAdded, defaultLlmPort = 8888 }
 
   const role = resolveSparkRole(config);
   const isPi = config.kind === "pi";
+  const isMac = config.platform === "darwin";
 
   const buildPayload = (): SparkConfig => {
     const connectError = validateConnect(config);
+    if (isMac && !config.isLocal && !config.ssh.user.trim()) {
+      throw new Error("SSH user is required for a Mac unit");
+    }
     if (connectError && connectError.startsWith("Password")) throw new Error(connectError);
     return {
       ...config,
@@ -235,7 +239,13 @@ export function AddSparkDialog({ open, onClose, onAdded, defaultLlmPort = 8888 }
                 <select
                   id="add-spark-kind"
                   value={unitTypeOf(config)}
-                  onChange={(e) => update(unitTypePatch(e.target.value as UnitType, config))}
+                  onChange={(e) => {
+                    const type = e.target.value as UnitType;
+                    update(unitTypePatch(type, config));
+                    // A Mac never inherits the dialog's default login: the account
+                    // belongs to that Mac, so the owner must type it.
+                    if (type === "mac") updateSsh({ user: "" });
+                  }}
                 >
                   {UNIT_TYPE_OPTIONS.map((o) => (
                     <option key={o.value} value={o.value}>{o.label}</option>
@@ -243,7 +253,7 @@ export function AddSparkDialog({ open, onClose, onAdded, defaultLlmPort = 8888 }
                 </select>
               </div>
 
-              {config.platform !== "windows" && !isPi && (
+              {config.platform !== "windows" && !isPi && !isMac && (
                 <label className="check-row">
                   <input
                     type="checkbox"
@@ -257,6 +267,13 @@ export function AddSparkDialog({ open, onClose, onAdded, defaultLlmPort = 8888 }
                 <p className="field-hint">
                   Needs the Windows OpenSSH Server and the NVIDIA driver (nvidia-smi). Metrics come from
                   PowerShell over SSH; Hermes and Tailnet checks are not available for Windows.
+                </p>
+              )}
+              {isMac && (
+                <p className="field-hint">
+                  Always a remote unit: enable Remote Login (SSH) on the Mac and reach it over SSH. CPU, GPU,
+                  temperature, RAM and power come from <b>macmon</b> on the Mac (install it, or set
+                  MACMON_PATH); no NVIDIA tooling is needed.
                 </p>
               )}
 
@@ -303,7 +320,9 @@ export function AddSparkDialog({ open, onClose, onAdded, defaultLlmPort = 8888 }
                 <>
                   <div className="field-row">
                     <div className="field">
-                      <label htmlFor="add-spark-ssh-user">SSH User</label>
+                      <label htmlFor="add-spark-ssh-user">
+                        {isMac ? "SSH User (required)" : "SSH User"}
+                      </label>
                       <input
                         id="add-spark-ssh-user"
                         type="text"
@@ -386,7 +405,7 @@ export function AddSparkDialog({ open, onClose, onAdded, defaultLlmPort = 8888 }
                   type="button"
                   className="btn btn--sm"
                   onClick={handleTest}
-                  disabled={testing || (!config.isLocal && !config.lanIp)}
+                  disabled={testing || (!config.isLocal && (!config.lanIp || (isMac && !config.ssh.user.trim())))}
                 >
                   {testing ? "Testing..." : "Test"}
                 </button>
@@ -558,7 +577,7 @@ export function AddSparkDialog({ open, onClose, onAdded, defaultLlmPort = 8888 }
                 disabled={saving || !stepReady}
                 className="btn btn--primary"
               >
-                {saving ? "Saving..." : addDeviceLabel(config.kind)}
+                {saving ? "Saving..." : addDeviceLabel(config.kind, config.platform)}
               </button>
             )}
           </div>

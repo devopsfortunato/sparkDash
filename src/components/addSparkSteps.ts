@@ -8,6 +8,11 @@ export type AddSparkDraft = Omit<SparkConfig, "id">;
 /** Validation message for the Connect step, or null when it can advance. */
 export function validateConnect(config: AddSparkDraft): string | null {
   if (!config.isLocal && !config.lanIp.trim()) return "LAN IP is required for a remote host";
+  // A Mac has no inherited login and never falls back to root (macOS disables
+  // root by default). Every other remote type keeps its existing behaviour.
+  if (!config.isLocal && config.platform === "darwin" && !config.ssh.user.trim()) {
+    return "SSH user is required for a Mac unit";
+  }
   if (!config.isLocal && config.ssh.auth === "pass" && !config.ssh.password) {
     return "Password is required when SSH auth is Password";
   }

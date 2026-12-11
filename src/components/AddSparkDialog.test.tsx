@@ -73,6 +73,8 @@ describe("AddSparkDialog keyboard contract", () => {
     expect(port.value).toBe("22");
     const next1 = Array.from(document.querySelectorAll("button")).find((b) => /^Next: Role/.test(b.textContent ?? ""));
     expect(next1?.disabled).toBe(true);
+    // A non-Mac unit keeps the dialog's existing default login.
+    expect((document.getElementById("add-spark-ssh-user") as HTMLInputElement).value).toBe("zurih");
     setValue(lanIp, "192.168.1.50");
     setValue(port, "2222");
     await click(/^Next: Role/);

@@ -66,6 +66,18 @@ test("local units get the same SSH user check as remote ones", () => {
   assert.match(validateSparkTarget({ isLocal: true, ssh: { user: "a;b" } }), /Invalid SSH user/);
 });
 
+test("Mac units are remote-only and need an explicit SSH user", () => {
+  const mac = { platform: "darwin", lanIp: "192.168.1.20", ssh: { host: "192.168.1.20", user: "mac" } };
+  assert.equal(validateSparkTarget(mac), null);
+  // A Mac never runs the local collectors (they read /proc).
+  assert.match(validateSparkTarget({ ...mac, isLocal: true }), /remote-only/);
+  // No inherited name and no root fallback: the login account must be given.
+  assert.match(validateSparkTarget({ ...mac, ssh: { host: "192.168.1.20" } }), /SSH user is required/);
+  assert.match(validateSparkTarget({ ...mac, ssh: { host: "192.168.1.20", user: "  " } }), /Invalid SSH user/);
+  // Other platforms keep their previous behaviour (blank user is still allowed).
+  assert.equal(validateSparkTarget({ lanIp: "192.168.1.20", ssh: { host: "192.168.1.20" } }), null);
+});
+
 test("rate limiter expires stale keys instead of growing forever", () => {
   const allow = createRateLimiter(2, 20);
   assert.equal(allow("a"), true);
