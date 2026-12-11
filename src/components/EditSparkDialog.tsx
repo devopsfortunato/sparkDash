@@ -224,6 +224,12 @@ export function EditSparkDialog({
 
   const handleSave = async () => {
     if (!config) return;
+    // The login account is per-machine configuration: never save a blank user
+    // (the API would either reject a Mac or fall back to root on a Linux host).
+    if (!config.isLocal && !config.ssh.user.trim()) {
+      setError("SSH user is required for a remote unit");
+      return;
+    }
     if (!config.isLocal && config.ssh.auth === "pass" && (!config.ssh.hasPassword || sshTargetChanged) && !password) {
       setError("Password required for password-auth Sparks (saved encrypted, host can be offline).");
       return;
@@ -613,12 +619,18 @@ export function EditSparkDialog({
               {!config.isLocal && (
                 <>
                   <div>
-                    <label className="field-label">SSH User</label>
+                    <label className="field-label">SSH User (required)</label>
                     <input
                       type="text"
                       value={config.ssh.user}
                       onChange={(e) => updateSsh({ user: e.target.value })}
                     />
+                    {config.platform === "darwin" && config.ssh.user === "root" && (
+                      <p className="field-hint">
+                        macOS disables root login by default. Enter the Mac account enabled for Remote
+                        Login instead of root.
+                      </p>
+                    )}
                   </div>
 
                   <div>

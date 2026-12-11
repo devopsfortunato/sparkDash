@@ -693,33 +693,23 @@ app.post("/api/sparks", (req, res) => {
 app.patch("/api/sparks/:id", (req, res) => {
   try {
     const body = req.body || {};
-    // A kind switch to Pi must obey the remote-only/Linux rules even when the
-    // patch carries no host fields (the block below only validates those).
-    if (body.kind === "pi") {
-      const existing = registry.getSpark(req.params.id);
-      if (!existing) return res.status(404).json({ error: "Spark not found" });
-      const error = validateSparkTarget({
-        ...existing,
-        ...body,
-        ssh: { ...existing.ssh, ...(body.ssh || {}) },
-      });
-      if (error) return res.status(400).json({ error });
-    }
-    // Only validate host fields if they are being updated
-    if (
+    // A kind/platform switch (Pi, Mac) must obey its remote-only rules even when
+    // the patch carries no host fields; host fields are validated whenever they
+    // change. Mac platform lives in the body, so it has to be part of the merged
+    // target or a Mac patch would be checked as a Linux host.
+    const targetFieldsChanged =
       body.lanIp != null ||
       body.llmHost != null ||
       body.isLocal != null ||
       body.ssh?.host != null ||
       body.ssh?.user != null ||
-      body.ssh?.port != null
-    ) {
+      body.ssh?.port != null;
+    if (body.kind === "pi" || body.platform === "darwin" || targetFieldsChanged) {
       const existing = registry.getSpark(req.params.id);
       if (!existing) return res.status(404).json({ error: "Spark not found" });
       const merged = {
-        isLocal: body.isLocal ?? existing.isLocal,
-        lanIp: body.lanIp ?? existing.lanIp,
-        llmHost: body.llmHost ?? existing.llmHost,
+        ...existing,
+        ...body,
         ssh: { ...existing.ssh, ...(body.ssh || {}) },
       };
       const validationError = validateSparkTarget(merged);

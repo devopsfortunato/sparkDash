@@ -1,6 +1,6 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchSparks, updateSpark } from "../api/client";
+import { fetchSparks, testSparkConfig, updateSpark } from "../api/client";
 import type { SparkConfig } from "../api/types";
 import { EditSparkDialog } from "./EditSparkDialog";
 import { flush, render } from "../testing/render";
@@ -51,6 +51,8 @@ describe("EditSparkDialog SSH port", () => {
     });
     vi.mocked(fetchSparks).mockResolvedValue({ sparks: [spark] });
     vi.mocked(updateSpark).mockResolvedValue({ success: true, spark });
+    vi.mocked(updateSpark).mockClear();
+    vi.mocked(testSparkConfig).mockClear();
   });
   afterEach(() => vi.unstubAllGlobals());
 
@@ -77,5 +79,46 @@ describe("EditSparkDialog SSH port", () => {
         ssh: expect.objectContaining({ user: "zurih", port: 2222 }),
       })
     );
+  });
+
+  it("refuses to save a blank SSH user", async () => {
+    render(<EditSparkDialog open sparkId="lab" onClose={() => {}} onSaved={() => {}} />);
+    await flush();
+
+    const user = Array.from(document.querySelectorAll("input")).find(
+      (el) => (el as HTMLInputElement).value === "zurih"
+    ) as HTMLInputElement | undefined;
+    expect(user).toBeDefined();
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(user, "  ");
+    act(() => user?.dispatchEvent(new Event("input", { bubbles: true })));
+
+    const save = Array.from(document.querySelectorAll("button")).find((button) => button.textContent === "Save");
+    await act(async () => {
+      save?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    expect(updateSpark).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("SSH user is required");
+  });
+
+  it("shows the SSH user for a remote Mac and flags an inherited root login", async () => {
+    const mac: SparkConfig = {
+      id: "mac-mini",
+      name: "Mac mini",
+      kind: "host",
+      platform: "darwin",
+      lanIp: "192.0.2.20",
+      isLocal: false,
+      ssh: { host: "192.0.2.20", user: "root", auth: "key", port: 22 },
+    };
+    vi.mocked(fetchSparks).mockResolvedValue({ sparks: [mac] });
+    render(<EditSparkDialog open sparkId="mac-mini" onClose={() => {}} onSaved={() => {}} />);
+    await flush();
+
+    // A local Mac record is repaired to remote, so the SSH fields are editable.
+    expect(document.body.textContent).not.toContain("This host (local collectors");
+    expect(document.body.textContent).toContain("SSH User (required)");
+    expect(document.body.textContent).toContain("macOS disables root login");
   });
 });

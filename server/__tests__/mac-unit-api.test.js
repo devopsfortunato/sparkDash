@@ -1,10 +1,12 @@
 /**
  * A Mac (kind host, platform darwin) is tracked like any other unit: the same
- * registry record, the same list/status path, persisted in sparks.json.
+ * registry record, the same list/status path, persisted in sparks.json. It is
+ * remote-only and needs an explicit SSH user; a stored local Mac record is
+ * repaired to remote on load so Edit can surface the SSH fields.
  */
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -35,9 +37,8 @@ async function waitForServer(base, child) {
   throw new Error("server did not start");
 }
 
-test("a Mac unit is added, listed and persisted with platform darwin", async (t) => {
-  const tmp = await mkdtemp(path.join(os.tmpdir(), "sparkdash-mac-api-"));
-  t.after(() => rm(tmp, { recursive: true, force: true }));
+/** Start an isolated server over `tmp`; returns { base, env }. */
+async function startServer(t, tmp) {
   const env = isolatedConfigEnv(tmp);
   const port = await freePort();
   const child = spawn(process.execPath, ["server/index.js"], {
@@ -48,22 +49,31 @@ test("a Mac unit is added, listed and persisted with platform darwin", async (t)
   t.after(() => child.kill("SIGTERM"));
   const base = `http://127.0.0.1:${port}`;
   await waitForServer(base, child);
+  return { base, env };
+}
+
+const macRecord = {
+  id: "mac-mini",
+  name: "Mac mini",
+  kind: "host",
+  platform: "darwin",
+  lanIp: "192.0.2.20",
+  isLocal: false,
+  role: "standalone",
+  llmMonitoring: false,
+  comfyMonitoring: false,
+  ssh: { host: "192.0.2.20", user: "mac", auth: "key", port: 22 },
+};
+
+test("a Mac unit is added, listed and persisted with platform darwin", async (t) => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), "sparkdash-mac-api-"));
+  t.after(() => rm(tmp, { recursive: true, force: true }));
+  const { base, env } = await startServer(t, tmp);
 
   const created = await fetch(`${base}/api/sparks`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      id: "mac-mini",
-      name: "Mac mini",
-      kind: "host",
-      platform: "darwin",
-      lanIp: "192.0.2.20",
-      isLocal: false,
-      role: "standalone",
-      llmMonitoring: false,
-      comfyMonitoring: false,
-      ssh: { host: "192.0.2.20", user: "mac", auth: "key", port: 22 },
-    }),
+    body: JSON.stringify(macRecord),
   });
   assert.equal(created.status, 200);
   const body = await created.json();
@@ -71,6 +81,7 @@ test("a Mac unit is added, listed and persisted with platform darwin", async (t)
   assert.equal(body.spark.kind, "host");
   assert.equal(body.spark.platform, "darwin");
   assert.equal(body.spark.isLocal, false);
+  assert.equal(body.spark.ssh.user, "mac");
 
   const list = await fetch(`${base}/api/sparks`);
   assert.equal(list.status, 200);
@@ -85,4 +96,72 @@ test("a Mac unit is added, listed and persisted with platform darwin", async (t)
   assert.equal(record.platform, "darwin");
   assert.equal(record.kind, "host");
   assert.equal(record.ssh.password, undefined);
+});
+
+test("Mac records are remote-only and require an explicit SSH user", async (t) => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), "sparkdash-mac-guard-"));
+  t.after(() => rm(tmp, { recursive: true, force: true }));
+  const { base } = await startServer(t, tmp);
+
+  const local = await fetch(`${base}/api/sparks`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...macRecord, id: "local-mac", isLocal: true }),
+  });
+  assert.equal(local.status, 400);
+  assert.match((await local.json()).error, /remote-only/i);
+
+  const noUser = await fetch(`${base}/api/sparks`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...macRecord, id: "no-user", ssh: { host: "192.0.2.20", auth: "key" } }),
+  });
+  assert.equal(noUser.status, 400);
+  assert.match((await noUser.json()).error, /SSH user is required/i);
+
+  // Same rules through PATCH: a stored Mac cannot be flipped to local mode, and
+  // clearing its user is refused rather than falling back to root.
+  const created = await fetch(`${base}/api/sparks`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(macRecord),
+  });
+  assert.equal(created.status, 200);
+
+  const toLocal = await fetch(`${base}/api/sparks/mac-mini`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ isLocal: true }),
+  });
+  assert.equal(toLocal.status, 400);
+  assert.match((await toLocal.json()).error, /remote-only/i);
+
+  const blankUser = await fetch(`${base}/api/sparks/mac-mini`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ssh: { user: "" } }),
+  });
+  assert.equal(blankUser.status, 400);
+  assert.match((await blankUser.json()).error, /SSH user is required/i);
+});
+
+test("a stored local Mac record is repaired to remote on load", async (t) => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), "sparkdash-mac-repair-"));
+  t.after(() => rm(tmp, { recursive: true, force: true }));
+  const env = isolatedConfigEnv(tmp);
+  await writeFile(
+    env.SPARKS_JSON_PATH,
+    JSON.stringify({
+      sparks: [{ ...macRecord, isLocal: true }],
+    })
+  );
+  const { base } = await startServer(t, tmp);
+
+  const list = await fetch(`${base}/api/sparks`);
+  const listed = (await list.json()).sparks.find((s) => s.id === "mac-mini");
+  assert.ok(listed);
+  assert.equal(listed.isLocal, false, "the local flag is cleared so the Mac is polled over SSH");
+
+  const persisted = JSON.parse(await readFile(env.SPARKS_JSON_PATH, "utf8"));
+  assert.equal(persisted.sparks[0].isLocal, false, "the repair is written back to sparks.json");
 });

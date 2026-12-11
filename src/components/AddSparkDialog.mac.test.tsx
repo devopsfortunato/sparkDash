@@ -57,7 +57,21 @@ describe("AddSparkDialog for a Mac", () => {
     expect(document.body.textContent).toContain("macmon");
     expect(document.body.textContent).not.toContain("CX7 IP");
 
+    // The login account is never inherited: blank by default, and Connect/Test/
+    // Save stay blocked until the owner types the Mac's SSH user.
+    const user = document.getElementById("add-spark-ssh-user") as HTMLInputElement;
+    expect(user.value).toBe("");
     setValue(document.getElementById("add-spark-lan-ip") as HTMLInputElement, "192.0.2.20");
+    const nextButton = () =>
+      Array.from(document.querySelectorAll("button")).find((b) => /^Next: Role/.test(b.textContent ?? ""));
+    const testButton = () =>
+      Array.from(document.querySelectorAll("button")).find((b) => (b.textContent ?? "").trim() === "Test");
+    expect(nextButton()?.disabled).toBe(true);
+    expect(testButton()?.disabled).toBe(true);
+
+    setValue(user, "mac");
+    expect(nextButton()?.disabled).toBe(false);
+    expect(testButton()?.disabled).toBe(false);
     await click(/^Next: Role/);
     setValue(document.getElementById("add-spark-name") as HTMLInputElement, "Mac mini");
     await click(/^Next: Services/);
@@ -73,7 +87,7 @@ describe("AddSparkDialog for a Mac", () => {
         platform: "darwin",
         isLocal: false,
         lanIp: "192.0.2.20",
-        ssh: expect.objectContaining({ host: "192.0.2.20" }),
+        ssh: expect.objectContaining({ host: "192.0.2.20", user: "mac" }),
       })
     );
   });

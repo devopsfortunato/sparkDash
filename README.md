@@ -645,9 +645,11 @@ macOS does not have), so it needs:
 
 1. **Remote Login** enabled on the Mac (System Settings → General → Sharing →
    Remote Login), and an SSH user account sparkDash may log in as.
-2. The **LAN IP or hostname** of the Mac and that **SSH user**. Key auth is
-   recommended; mount the private key read-only into the container (see Quick
-   start) or give the unit its own key in **SSH key file**.
+2. The **LAN IP or hostname** of the Mac and that **SSH user** — the macOS
+   account enabled for Remote Login. sparkDash never fills the user in or
+   falls back to root, and Add/Test/Save stay blocked until it is entered. Key
+   auth is recommended; mount the private key read-only into the container (see
+   Quick start) or give the unit its own key in **SSH key file**.
 3. **macmon** on the Mac, e.g. `brew install vladkens/tap/macmon`. It is looked
    up at `/opt/homebrew/bin`, `/usr/local/bin`, `~/.cargo/bin` and the SSH PATH;
    set `MACMON_PATH` when it lives elsewhere. Without macmon the unit still comes
@@ -655,7 +657,11 @@ macOS does not have), so it needs:
    temperature and power are reported as unavailable rather than as zero.
 
 Adding it with those three values is the whole setup; sparkDash does not
-discover Macs on its own or guess a hostname, user or credential.
+discover Macs on its own or guess a hostname, user or credential. The unit
+header reads **macOS host** (macOS has no `nvidia-smi` or `/proc`, so the Linux
+hardware probe is skipped), and a Mac record is always remote: the API refuses
+one with `isLocal` set, and a local Mac saved by an earlier build is switched to
+remote on load so its SSH fields can be filled in from Edit.
 
 ## Windows PCs
 
@@ -1129,7 +1135,7 @@ For compatibility, `SSH_CONTROL_PERSIST` is accepted as a seconds-based fallback
 2. Choose **Unit type**:
    - **NVIDIA DGX Spark** — the default; hardware summary shows DGX Spark specs and the CX7 IP field is available.
    - **Dedicated GPU host** — any Linux machine with an NVIDIA GPU. It is monitored exactly like a Spark (SSH + `nvidia-smi`) but is **not** reported as a DGX Spark: the header shows a detected hardware summary (GPU model, CPU, RAM) instead of fixed GB10 specs, and the page shows separate **RAM** and **VRAM** panels (VRAM from `nvidia-smi`, RAM from system memory). On the unit page, RAM → Network → Storage stack in the right column with GPU filling the left column. A host with **more than one GPU** needs nothing extra: every card `nvidia-smi` lists is collected, the header names them all, the GPU panel shows a block per card, and `metrics.gpu` stays the aggregate (hottest / busiest card, summed power and VRAM) with the per-card detail under `gpu.gpus[]`.
-   - **Mac** — a macOS machine (Mac mini, Mac Studio, MacBook) reached over SSH; CPU, GPU, temperature, RAM and power come from macmon, and memory is shown as the unified pool it is. Always a remote unit; see [Mac units](#mac-units).
+   - **Mac** — a macOS machine (Mac mini, Mac Studio, MacBook) reached over SSH; CPU, GPU, temperature, RAM and power come from macmon, and memory is shown as the unified pool it is. Always a remote unit, and the SSH user must be typed in (no default, no root fallback); see [Mac units](#mac-units).
    - **Windows PC with an NVIDIA GPU** — a Windows machine with the OpenSSH Server and the NVIDIA driver; see [Windows PCs](#windows-pcs). Always a remote unit; no model launchers, CPU temperature or Hermes / Tailnet checks.
 3. Set **Name** and choose whether this is **This host**. Local units do not require a LAN IP or SSH; their optional LAN IP enables browser links. On a dedicated GPU host it also directs Wake-on-LAN. Remote units require a LAN IP/host, SSH user, and key or password. Key auth in Docker needs a key mounted into the container (see Quick start).
    - **LLM host** (optional, `llmHost` in the unit's config): when the model API listens on one specific address of a multi-interface Spark, pin it here; probes and benchmarks then use it instead of the LAN IP (SSH keeps using the SSH host). An unreachable `llmHost` is never tunnelled to the SSH host's loopback.

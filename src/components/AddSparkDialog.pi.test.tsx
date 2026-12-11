@@ -51,6 +51,7 @@ describe("AddSparkDialog for Raspberry Pi", () => {
     expect(document.body.textContent).not.toContain("This host (local collectors");
     expect(document.body.textContent).not.toContain("CX7 IP");
     setValue(document.getElementById("add-spark-lan-ip") as HTMLInputElement, "192.168.1.50");
+    setValue(document.getElementById("add-spark-ssh-user") as HTMLInputElement, "devopsfortunato");
     await click(/^Next: Role/);
 
     expect(document.body.textContent).toContain("standalone monitors");

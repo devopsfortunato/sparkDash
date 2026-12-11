@@ -214,6 +214,13 @@ export function validateSparkTarget(body) {
       return "Raspberry Pi units run Linux";
     }
   }
+  // A Mac is reached over SSH: sparkDash's local collectors read /proc, which
+  // macOS does not have. Never fall back to root for it — the user is the login
+  // account the owner configured on the Mac, so a blank one is a setup error.
+  if (body?.platform === "darwin") {
+    if (body.isLocal) return "Mac units are remote-only; clear 'This host'";
+    if (!body?.ssh?.user) return "SSH user is required for a Mac unit";
+  }
   const user = body?.ssh?.user;
   if (user != null && user !== "" && !isValidSshUser(user)) {
     return "Invalid SSH user (allowed: letters, digits, . _ -)";

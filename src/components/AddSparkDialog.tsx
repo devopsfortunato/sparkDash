@@ -49,7 +49,9 @@ const defaultConfig: Omit<SparkConfig, "id"> = {
   cx7Ip: "",
   isLocal: false,
   llmPorts: [8888],
-  ssh: { host: "", user: "zurih", auth: "key", port: 22 },
+  // No inherited login: the SSH user is the account on the target machine and
+  // must be typed in (a hard-coded name is wrong for every other host).
+  ssh: { host: "", user: "", auth: "key", port: 22 },
 };
 
 function sshPortValue(value: unknown): number {
@@ -147,6 +149,9 @@ export function AddSparkDialog({ open, onClose, onAdded, defaultLlmPort = 8888 }
 
   const buildPayload = (): SparkConfig => {
     const connectError = validateConnect(config);
+    if (!config.isLocal && !config.ssh.user.trim()) {
+      throw new Error("SSH user is required for a remote host");
+    }
     if (connectError && connectError.startsWith("Password")) throw new Error(connectError);
     return {
       ...config,
@@ -311,7 +316,7 @@ export function AddSparkDialog({ open, onClose, onAdded, defaultLlmPort = 8888 }
                 <>
                   <div className="field-row">
                     <div className="field">
-                      <label htmlFor="add-spark-ssh-user">SSH User</label>
+                      <label htmlFor="add-spark-ssh-user">SSH User (required)</label>
                       <input
                         id="add-spark-ssh-user"
                         type="text"
@@ -394,7 +399,7 @@ export function AddSparkDialog({ open, onClose, onAdded, defaultLlmPort = 8888 }
                   type="button"
                   className="btn btn--sm"
                   onClick={handleTest}
-                  disabled={testing || (!config.isLocal && !config.lanIp)}
+                  disabled={testing || (!config.isLocal && (!config.lanIp || !config.ssh.user.trim()))}
                 >
                   {testing ? "Testing..." : "Test"}
                 </button>

@@ -264,6 +264,8 @@ export class SparkRegistry {
       const loaded = data.sparks || [];
       this._sparks = [];
       let migratedSecrets = false;
+      /** Stored Mac records that claimed local mode: rewritten as remote below. */
+      let repairedMacs = 0;
       for (const s of loaded) {
         // Migrate: pull plaintext passwords into encrypted store, strip from disk
         if (s?.ssh?.password) {
@@ -274,11 +276,22 @@ export class SparkRegistry {
               `rotate this credential if it was previously exposed.`
           );
         }
+        // Repair: a Mac stored as a local unit can never have worked (the local
+        // collectors read /proc), and Edit hides the SSH fields while isLocal is
+        // set. Normalization clears it, so rewrite the file to make it stick and
+        // let the owner fill in the SSH user/host from Edit.
+        if (s?.platform === "darwin" && s?.isLocal) {
+          repairedMacs += 1;
+          console.warn(
+            `[SparkRegistry] ${s.id} is a Mac stored as a local unit; cleared isLocal so it is polled over SSH ` +
+              `— set its SSH user and host in Edit.`
+          );
+        }
         this._sparks.push(this._normalizeConfig(s));
       }
-      if (migratedSecrets || loaded.some((s) => s?.ssh?.password)) {
-        this._persistSecrets();
-        this._save(); // rewrite sparks.json without passwords
+      if (migratedSecrets || loaded.some((s) => s?.ssh?.password) || repairedMacs > 0) {
+        if (migratedSecrets || loaded.some((s) => s?.ssh?.password)) this._persistSecrets();
+        this._save(); // rewrite sparks.json without passwords / local Mac records
       }
     } catch (err) {
       if (err.code === "ENOENT") {
@@ -594,18 +607,24 @@ export class SparkRegistry {
   }
 
   _normalizeConfig(config) {
+    const platformIn = config.platform === "darwin" ? "darwin" : config.platform === "windows" ? "windows" : "linux";
+    const pi = config.kind === "pi";
+    // A Mac is a host with platform darwin; anything else keeps its plain kind.
+    const kind =
+      pi ? "pi" : config.kind === "host" || platformIn !== "linux" ? "host" : "spark";
+    const mac = !pi && platformIn === "darwin";
     const sshIn = config.ssh || {};
     const ssh = {
       host: sshIn.host || "",
-      user: sshIn.user || "root",
+      // A Mac's login user is the macOS account the owner created; substituting
+      // root would run against an account macOS disables by default.
+      user: sshIn.user || (mac ? "" : "root"),
       auth: sshIn.auth === "pass" ? "pass" : "key",
       /** Key file inside the sparkDash server/container; falls back to SSH_IDENTITY_FILE. */
       identityFile: normalizeSshIdentityFile(sshIn.identityFile),
       /** TCP port for SSH. Missing or invalid values fall back to 22. */
       port: normalizeSshPort(sshIn.port) ?? 22,
     };
-    const pi = config.kind === "pi";
-    const kind = pi ? "pi" : config.kind === "host" || config.platform === "windows" ? "host" : "spark";
     // Pi units are remote Linux boards: no Windows/macOS collectors, no local mode,
     // no LLM/Comfy probes, and no LLM ports (an empty list must survive reloads).
     const llmPorts = pi ? [] : this._normalizeLlmPorts(config.llmPorts ?? config.llmPort);
@@ -622,14 +641,7 @@ export class SparkRegistry {
        * macOS hosts (Mac Studio etc.). Absent/"linux" keeps the existing
        * /proc-based collectors. See SystemCollector isMac.
        */
-      platform:
-        kind === "pi"
-          ? "linux"
-          : config.platform === "darwin"
-            ? "darwin"
-            : config.platform === "windows"
-              ? "windows"
-              : "linux",
+      platform: kind === "pi" ? "linux" : platformIn,
       lanIp: config.lanIp || "",
       /** Optional pinned HTTP target for LLM probes/actions; SSH still uses ssh.host. */
       llmHost:
@@ -641,8 +653,9 @@ export class SparkRegistry {
       macAddress: pi ? null : config.macAddress || null,
       /** Last MAC seen on enP7s7 (auto; not set via public PATCH). */
       detectedMacAddress: pi ? null : config.detectedMacAddress || null,
-      // A Windows PC is always reached over SSH (the local collectors read /proc).
-      isLocal: kind === "pi" ? false : config.platform !== "windows" && Boolean(config.isLocal),
+      // Windows and Mac units are always reached over SSH (the local collectors
+      // read /proc). Coercing here also repairs a stored local Mac record.
+      isLocal: kind === "pi" || mac ? false : platformIn !== "windows" && Boolean(config.isLocal),
       ssh,
       llmPorts,
       role,
