@@ -49,6 +49,7 @@ Monitored units run **Linux**, **macOS**, or **Windows** (a Windows PC with an N
 - [RoCE / RDMA monitoring](#roce--rdma-monitoring)
 - [Intel Arc GPUs](#intel-arc-gpus)
 - [Raspberry Pi units](#raspberry-pi-units)
+- [Mac units](#mac-units)
 - [Windows PCs](#windows-pcs)
 - [Full changelog](./CHANGELOG.md)
 - [Quick start](#quick-start)
@@ -629,6 +630,33 @@ exported to Prometheus and the Pi block is included in the MQTT JSON. The
 `/boot/firmware` volume is excluded from storage. Shutdown, GPU clocks, LLM-port
 editing and Tool Eval are refused for Pi units.
 
+## Mac units
+
+A Mac (Mac mini, Mac Studio, MacBook) is a first-class unit with no agent
+installed, monitored over SSH like a GPU host. sparkDash reads CPU and GPU usage,
+temperature, RAM and system power from [macmon](https://github.com/vladkens/macmon)
+(no sudo), plus storage (APFS container and aggregate I/O), network, uptime, and
+the GPU's share of unified memory from `ioreg`. A Mac shows its unified memory
+pool rather than a discrete card, and the GPU-clock cap is not offered.
+
+Add it with **Add Spark / GPU host → Unit type → Mac (macOS, SSH, macmon)**.
+A Mac is always a remote unit (sparkDash's local collectors read `/proc`, which
+macOS does not have), so it needs:
+
+1. **Remote Login** enabled on the Mac (System Settings → General → Sharing →
+   Remote Login), and an SSH user account sparkDash may log in as.
+2. The **LAN IP or hostname** of the Mac and that **SSH user**. Key auth is
+   recommended; mount the private key read-only into the container (see Quick
+   start) or give the unit its own key in **SSH key file**.
+3. **macmon** on the Mac, e.g. `brew install vladkens/tap/macmon`. It is looked
+   up at `/opt/homebrew/bin`, `/usr/local/bin`, `~/.cargo/bin` and the SSH PATH;
+   set `MACMON_PATH` when it lives elsewhere. Without macmon the unit still comes
+   online and reports RAM through `sysctl`/`memory_pressure`, but CPU, GPU,
+   temperature and power are reported as unavailable rather than as zero.
+
+Adding it with those three values is the whole setup; sparkDash does not
+discover Macs on its own or guess a hostname, user or credential.
+
 ## Windows PCs
 
 A Windows PC with an NVIDIA GPU can be monitored with no agent. On the PC:
@@ -1101,6 +1129,7 @@ For compatibility, `SSH_CONTROL_PERSIST` is accepted as a seconds-based fallback
 2. Choose **Unit type**:
    - **NVIDIA DGX Spark** — the default; hardware summary shows DGX Spark specs and the CX7 IP field is available.
    - **Dedicated GPU host** — any Linux machine with an NVIDIA GPU. It is monitored exactly like a Spark (SSH + `nvidia-smi`) but is **not** reported as a DGX Spark: the header shows a detected hardware summary (GPU model, CPU, RAM) instead of fixed GB10 specs, and the page shows separate **RAM** and **VRAM** panels (VRAM from `nvidia-smi`, RAM from system memory). On the unit page, RAM → Network → Storage stack in the right column with GPU filling the left column. A host with **more than one GPU** needs nothing extra: every card `nvidia-smi` lists is collected, the header names them all, the GPU panel shows a block per card, and `metrics.gpu` stays the aggregate (hottest / busiest card, summed power and VRAM) with the per-card detail under `gpu.gpus[]`.
+   - **Mac** — a macOS machine (Mac mini, Mac Studio, MacBook) reached over SSH; CPU, GPU, temperature, RAM and power come from macmon, and memory is shown as the unified pool it is. Always a remote unit; see [Mac units](#mac-units).
    - **Windows PC with an NVIDIA GPU** — a Windows machine with the OpenSSH Server and the NVIDIA driver; see [Windows PCs](#windows-pcs). Always a remote unit; no model launchers, CPU temperature or Hermes / Tailnet checks.
 3. Set **Name** and choose whether this is **This host**. Local units do not require a LAN IP or SSH; their optional LAN IP enables browser links. On a dedicated GPU host it also directs Wake-on-LAN. Remote units require a LAN IP/host, SSH user, and key or password. Key auth in Docker needs a key mounted into the container (see Quick start).
    - **LLM host** (optional, `llmHost` in the unit's config): when the model API listens on one specific address of a multi-interface Spark, pin it here; probes and benchmarks then use it instead of the LAN IP (SSH keeps using the SSH host). An unreachable `llmHost` is never tunnelled to the SSH host's loopback.

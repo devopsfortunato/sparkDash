@@ -143,6 +143,7 @@ export function AddSparkDialog({ open, onClose, onAdded, defaultLlmPort = 8888 }
 
   const role = resolveSparkRole(config);
   const isPi = config.kind === "pi";
+  const isMac = config.platform === "darwin";
 
   const buildPayload = (): SparkConfig => {
     const connectError = validateConnect(config);
@@ -243,7 +244,7 @@ export function AddSparkDialog({ open, onClose, onAdded, defaultLlmPort = 8888 }
                 </select>
               </div>
 
-              {config.platform !== "windows" && !isPi && (
+              {config.platform !== "windows" && !isPi && !isMac && (
                 <label className="check-row">
                   <input
                     type="checkbox"
@@ -257,6 +258,13 @@ export function AddSparkDialog({ open, onClose, onAdded, defaultLlmPort = 8888 }
                 <p className="field-hint">
                   Needs the Windows OpenSSH Server and the NVIDIA driver (nvidia-smi). Metrics come from
                   PowerShell over SSH; Hermes and Tailnet checks are not available for Windows.
+                </p>
+              )}
+              {isMac && (
+                <p className="field-hint">
+                  Always a remote unit: enable Remote Login (SSH) on the Mac and reach it over SSH. CPU, GPU,
+                  temperature, RAM and power come from <b>macmon</b> on the Mac (install it, or set
+                  MACMON_PATH); no NVIDIA tooling is needed.
                 </p>
               )}
 
@@ -558,7 +566,7 @@ export function AddSparkDialog({ open, onClose, onAdded, defaultLlmPort = 8888 }
                 disabled={saving || !stepReady}
                 className="btn btn--primary"
               >
-                {saving ? "Saving..." : addDeviceLabel(config.kind)}
+                {saving ? "Saving..." : addDeviceLabel(config.kind, config.platform)}
               </button>
             )}
           </div>

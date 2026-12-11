@@ -281,7 +281,7 @@ export function EditSparkDialog({
 
   const handleDelete = async () => {
     if (!config) return;
-    if (!confirm(`Remove ${deviceKindNoun(config.kind)} "${config.name}"? This cannot be undone.`)) return;
+    if (!confirm(`Remove ${deviceKindNoun(config.kind, config.platform)} "${config.name}"? This cannot be undone.`)) return;
     setSaving(true);
     setError(null);
     try {
@@ -308,7 +308,7 @@ export function EditSparkDialog({
       >
         <div className="modal-sheet__header">
           <h2 className="modal-sheet__title" id="edit-spark-title">
-            {editDeviceTitle(config?.kind)}
+            {editDeviceTitle(config?.kind, config?.platform)}
           </h2>
           <button type="button" className="modal-sheet__close" onClick={onClose} aria-label="Close">
             <XIcon className="h-4 w-4" />
@@ -385,20 +385,24 @@ export function EditSparkDialog({
                   value={config.macAddress || ""}
                   onChange={(e) => update({ macAddress: e.target.value || null })}
                   placeholder={
-                    config.detectedMacAddress
-                      ? `Auto: ${config.detectedMacAddress}`
-                      : "Auto from enP7s7 when online"
+                    config.platform === "darwin"
+                      ? "AA:BB:CC:DD:EE:FF"
+                      : config.detectedMacAddress
+                        ? `Auto: ${config.detectedMacAddress}`
+                        : "Auto from enP7s7 when online"
                   }
                 />
                 <p className="field-hint">
-                  {config.detectedMacAddress
-                    ? `Using enP7s7 automatically (${config.detectedMacAddress}). Leave blank to keep auto, or enter a different MAC.`
-                    : "Leave blank to use enP7s7 once the host has been online and detected."}
+                  {config.platform === "darwin"
+                    ? "A Mac has no enP7s7 NIC, so automatic detection does not run; enter the MAC by hand to enable directed Wake-on-LAN."
+                    : config.detectedMacAddress
+                      ? `Using enP7s7 automatically (${config.detectedMacAddress}). Leave blank to keep auto, or enter a different MAC.`
+                      : "Leave blank to use enP7s7 once the host has been online and detected."}
                 </p>
               </div>
               )}
 
-              {config.platform !== "windows" && config.kind !== "pi" && (
+              {config.platform !== "windows" && config.platform !== "darwin" && config.kind !== "pi" && (
                 <label className="check-row">
                   <input
                     type="checkbox"
