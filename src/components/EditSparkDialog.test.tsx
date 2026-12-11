@@ -1,6 +1,6 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchSparks, testSparkConfig, updateSpark } from "../api/client";
+import { fetchSparks, setSparkPassword, testSpark, testSparkConfig, updateSpark } from "../api/client";
 import type { SparkConfig } from "../api/types";
 import { EditSparkDialog } from "./EditSparkDialog";
 import { flush, render } from "../testing/render";
@@ -64,6 +64,8 @@ describe("EditSparkDialog SSH port", () => {
     vi.mocked(updateSpark).mockResolvedValue({ success: true, spark });
     vi.mocked(updateSpark).mockClear();
     vi.mocked(testSparkConfig).mockClear();
+    vi.mocked(testSpark).mockClear();
+    vi.mocked(setSparkPassword).mockClear();
   });
   afterEach(() => vi.unstubAllGlobals());
 
@@ -123,5 +125,35 @@ describe("EditSparkDialog SSH port", () => {
     expect(document.body.textContent).not.toContain("This host (local collectors");
     expect(document.body.textContent).toContain("SSH User (required)");
     expect(document.body.textContent).toContain("macOS disables root login");
+  });
+
+  it("does not test or save a password for a legacy Mac with no SSH user", async () => {
+    const legacyMac: SparkConfig = {
+      ...macSpark,
+      id: "legacy-mac",
+      ssh: { host: "192.0.2.20", user: "", auth: "pass", port: 22, hasPassword: false },
+    };
+    vi.mocked(fetchSparks).mockResolvedValue({ sparks: [legacyMac] });
+    render(<EditSparkDialog open sparkId="legacy-mac" onClose={() => {}} onSaved={() => {}} />);
+    await flush();
+
+    const password = document.querySelector('input[type="password"]') as HTMLInputElement | null;
+    expect(password).not.toBeNull();
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(password, "s3cret");
+    act(() => password?.dispatchEvent(new Event("input", { bubbles: true })));
+
+    const testButton = Array.from(document.querySelectorAll("button")).find(
+      (button) => button.textContent === "Test"
+    );
+    await act(async () => {
+      testButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    // No secret is written and no probe (registered or ephemeral) is sent.
+    expect(setSparkPassword).not.toHaveBeenCalled();
+    expect(testSpark).not.toHaveBeenCalled();
+    expect(testSparkConfig).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("SSH user is required for a Mac unit");
   });
 });

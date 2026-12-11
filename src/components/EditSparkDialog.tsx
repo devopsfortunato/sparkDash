@@ -156,6 +156,12 @@ export function EditSparkDialog({
 
   const handleTest = async () => {
     if (!config) return;
+    // A Mac with no stored login cannot be tested: never persist the password
+    // or run a probe before the target has a user (legacy records).
+    if (!config.isLocal && config.platform === "darwin" && !config.ssh.user.trim()) {
+      setError("SSH user is required for a Mac unit");
+      return;
+    }
     if (!config.isLocal && config.ssh.auth === "pass" && !config.ssh.hasPassword && !password) {
       setError("Enter the SSH password first — it will be saved even if the host is down.");
       return;

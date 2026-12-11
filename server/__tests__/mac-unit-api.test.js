@@ -143,6 +143,53 @@ test("Mac records are remote-only and require an explicit SSH user", async (t) =
   });
   assert.equal(blankUser.status, 400);
   assert.match((await blankUser.json()).error, /SSH user is required/i);
+
+  // An explicit null is applied by the registry, so it must be validated too.
+  const nullUser = await fetch(`${base}/api/sparks/mac-mini`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ssh: { user: null } }),
+  });
+  assert.equal(nullUser.status, 400);
+  assert.match((await nullUser.json()).error, /SSH user is required/i);
+
+  // Every rejected patch left the stored login untouched.
+  const saved = await fetch(`${base}/api/sparks`);
+  const savedMac = (await saved.json()).sparks.find((s) => s.id === "mac-mini");
+  assert.equal(savedMac.ssh.user, "mac");
+});
+
+test("a registered test refuses a legacy Mac with no SSH user", async (t) => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), "sparkdash-mac-legacy-test-"));
+  t.after(() => rm(tmp, { recursive: true, force: true }));
+  const env = isolatedConfigEnv(tmp);
+  await writeFile(
+    env.SPARKS_JSON_PATH,
+    JSON.stringify({
+      sparks: [
+        {
+          ...macRecord,
+          id: "legacy-mac",
+          name: "Legacy Mac",
+          ssh: { host: "192.0.2.20", auth: "key", port: 22 },
+        },
+      ],
+    })
+  );
+  const { base } = await startServer(t, tmp);
+
+  const res = await fetch(`${base}/api/sparks/legacy-mac/test`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ssh: { password: "s3cret" } }),
+  });
+  assert.equal(res.status, 400);
+  assert.match((await res.json()).error, /SSH user is required/i);
+
+  // The refused test did not persist the password it was handed.
+  const list = await fetch(`${base}/api/sparks`);
+  const listed = (await list.json()).sparks.find((s) => s.id === "legacy-mac");
+  assert.equal(listed.ssh.hasPassword, undefined);
 });
 
 test("a stored local Mac record is repaired to remote on load", async (t) => {

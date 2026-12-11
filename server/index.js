@@ -695,15 +695,20 @@ app.patch("/api/sparks/:id", (req, res) => {
     const body = req.body || {};
     // A kind/platform switch (Pi, Mac) must obey its remote-only rules even when
     // the patch carries no host fields; host fields are validated whenever they
-    // change. Mac platform lives in the body, so it has to be part of the merged
-    // target or a Mac patch would be checked as a Linux host.
+    // are present. Presence is checked with hasOwnProperty, not `!= null`: an
+    // explicit `{"ssh":{"user":null}}` clears the stored login in the registry,
+    // so it must go through validation too. Mac platform lives in the body, so
+    // it has to be part of the merged target or a Mac patch would be checked as
+    // a Linux host.
+    const sshBody = body.ssh && typeof body.ssh === "object" ? body.ssh : {};
+    const hasField = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
     const targetFieldsChanged =
-      body.lanIp != null ||
-      body.llmHost != null ||
-      body.isLocal != null ||
-      body.ssh?.host != null ||
-      body.ssh?.user != null ||
-      body.ssh?.port != null;
+      hasField(body, "lanIp") ||
+      hasField(body, "llmHost") ||
+      hasField(body, "isLocal") ||
+      hasField(sshBody, "host") ||
+      hasField(sshBody, "user") ||
+      hasField(sshBody, "port");
     if (body.kind === "pi" || body.platform === "darwin" || targetFieldsChanged) {
       const existing = registry.getSpark(req.params.id);
       if (!existing) return res.status(404).json({ error: "Spark not found" });
@@ -841,6 +846,15 @@ app.post("/api/sparks/:id/test", async (req, res) => {
     return rejectLimited(res, "Too many test requests; try again shortly");
   }
   try {
+    const existing = registry.getSpark(req.params.id);
+    if (!existing) return res.status(404).json({ error: "Spark not found" });
+    // A legacy Mac can have a host but no login user. Refuse before persisting a
+    // password or running any enabled probe against an unusable target.
+    if (existing.platform === "darwin") {
+      const targetError = validateSparkTarget(existing);
+      if (targetError) return res.status(400).json({ error: targetError });
+    }
+
     const body = req.body || {};
     const incomingPassword = body.ssh?.password ?? body.password;
     // Persist password first — does not require host reachability
@@ -848,6 +862,7 @@ app.post("/api/sparks/:id/test", async (req, res) => {
       registry.setPassword(req.params.id, incomingPassword);
     }
 
+    // Re-read so the probe sees the password just stored (getSpark merges it).
     const spark = registry.getSpark(req.params.id);
     if (!spark) return res.status(404).json({ error: "Spark not found" });
 
